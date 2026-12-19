@@ -14,10 +14,15 @@ import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { CheckInPage } from './pages/CheckInPage';
 import { GuestInvitePage } from './pages/GuestInvitePage';
+import { PublicPassPage } from './pages/PublicPassPage';
 import { AlertBanner } from './components/StatusFeedback';
 
 function AuthenticatedApp() {
   const { isAuthenticated, isAdmin, logout } = useAuth();
+  const [passToken] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('pass') || '';
+  });
   const [guestPortalMode, setGuestPortalMode] = useState(() => {
     if (typeof window === 'undefined') return false;
     return Boolean(new URLSearchParams(window.location.search).get('invite'));
@@ -98,6 +103,10 @@ function AuthenticatedApp() {
     }
     loadAllData();
   }, [isAuthenticated, loadAllData]);
+
+  if (passToken) {
+    return <PublicPassPage token={passToken} />;
+  }
 
   if (guestPortalMode) {
     return (

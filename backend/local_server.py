@@ -117,8 +117,8 @@ def resolve_route(method: str, path: str) -> Tuple[Optional[Callable], Dict[str,
     if clean == "/qr/verify" and method == "POST":
         return qr_handler, {}
 
-    # Public Token-Scoped Family Invitation & RSVP Portal
-    if clean == "/public/invite" and method == "GET":
+    # Public Token-Scoped Family Invitation, RSVP & Digital QR Pass Portal
+    if clean in {"/public/invite", "/public/pass"} and method == "GET":
         return public_invite_handler, {}
     if clean == "/public/invite/rsvp" and method == "POST":
         return public_invite_handler, {}

@@ -650,6 +650,14 @@ Resources:
             Method: post
             Auth:
               Authorizer: NONE
+        GetPublicPass:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /public/pass
+            Method: get
+            Auth:
+              Authorizer: NONE
         AiAssistant:
           Type: Api
           Properties:

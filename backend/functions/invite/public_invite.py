@@ -12,12 +12,13 @@ from backend.shared.errors import (
 )
 from backend.shared.handler_utils import get_origin, handle_lambda
 from backend.shared.notifications import notify_admin
-from backend.shared.tokens import generate_qr_token, qr_svg_data_uri
+from backend.shared.tokens import generate_qr_token, qr_svg_data_uri, verify_qr_token
 from backend.shared.validators import (
     coerce_bool,
     detect_duplicate_guest,
     get_section_name,
     is_child_guest,
+    is_grandparent_guest,
     sanitize_text,
     validate_guest_payload,
 )
@@ -65,11 +66,61 @@ def _sanitize_member_for_invite(
 
 def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]:
     method = str(event.get("httpMethod", "GET")).upper()
+    path = str(event.get("path", "")).rstrip("/")
 
     def _run(evt, db, user):
         origin = get_origin(evt)
         settings = db.get_settings()
         tables_map = {t["table_id"]: t for t in db.list_tables()}
+
+        if method == "GET" and path.endswith("/public/pass"):
+            qs = evt.get("queryStringParameters") or {}
+            token = str(qs.get("token", "")).strip()
+            claims = verify_qr_token(token, expected_event_id=db.event_id)
+            gid = claims.get("gid")
+            guest = db.get_guest(gid)
+            if not guest:
+                raise NotFoundError("This QR seat pass is no longer active.")
+            tid = guest.get("assigned_table_id")
+            t = tables_map.get(tid, {}) if tid else {}
+            families_map = {f["family_id"]: f for f in db.list_families()}
+            fam = families_map.get(guest.get("family_id") or "", {})
+            signed_token = generate_qr_token(
+                event_id=db.event_id,
+                guest_id=guest["guest_id"],
+                family_id=guest.get("family_id", "FAM-GENERAL"),
+                pass_id=guest.get("qr_pass_id"),
+            )
+            return success_response(
+                {
+                    "pass_id": guest.get("qr_pass_id"),
+                    "qr_token": signed_token,
+                    "qr_svg_data_uri": qr_svg_data_uri(signed_token),
+                    "guest_id": guest["guest_id"],
+                    "full_name": guest.get("full_name"),
+                    "family_id": guest.get("family_id"),
+                    "family_name": fam.get("family_name") or guest.get("family_id"),
+                    "guest_type": "child" if is_child_guest(guest) else "adult",
+                    "rsvp_status": guest.get("rsvp_status"),
+                    "checkin_status": guest.get("checkin_status", "not_arrived"),
+                    "checked_in_at": guest.get("checked_in_at"),
+                    "table_id": tid,
+                    "table_number": t.get("table_number") if tid else None,
+                    "table_name": t.get("table_name") if tid else "Unassigned",
+                    "seat_number": guest.get("assigned_seat_number") if tid else None,
+                    "section_name": get_section_name(t.get("location")) if tid else "Assignment Pending",
+                    "temperature_zone": t.get("temperature_zone") if tid else None,
+                    "wheelchair_accessible": bool(t.get("wheelchair_accessible")) if tid else False,
+                    "is_grandparent": is_grandparent_guest(guest),
+                    "wheelchair_required": bool(guest.get("wheelchair_required")),
+                    "dietary_preferences": guest.get("dietary_preferences", "vegetarian"),
+                    "event_name": settings.get("event_name"),
+                    "event_date": settings.get("event_date"),
+                    "venue_name": settings.get("venue_name"),
+                    "guest_phone": "",
+                },
+                origin=origin,
+            )
 
         if method == "GET":
             qs = evt.get("queryStringParameters") or {}

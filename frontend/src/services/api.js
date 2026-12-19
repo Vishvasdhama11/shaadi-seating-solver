@@ -217,9 +217,11 @@ export const api = {
   verifyQrPass: (payload) =>
     request('/qr/verify', { method: 'POST', body: JSON.stringify(payload) }),
 
-  // Public Token-Scoped Guest Invite & RSVP
+  // Public Token-Scoped Guest Invite, RSVP & Digital QR Pass
   getPublicInvite: (token) =>
     request(`/public/invite?token=${encodeURIComponent(token)}`),
+  getPublicPass: (token) =>
+    request(`/public/pass?token=${encodeURIComponent(token)}`),
   submitPublicInviteRsvp: (payload) =>
     request('/public/invite/rsvp', { method: 'POST', body: JSON.stringify(payload) }),
 

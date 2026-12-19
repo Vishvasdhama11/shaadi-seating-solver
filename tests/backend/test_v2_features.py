@@ -301,5 +301,18 @@ def test_qr_pass_id_verify_and_guest_token_search(tmp_path, monkeypatch):
     assert wa_res["statusCode"] == 200
     assert json.loads(wa_res["body"])["data"]["pass"]["guest_id"] == "GST-77"
 
+    # Public 1-tap QR Pass link endpoint works with valid signed token & rejects tampered token
+    pub_ok = dispatch_http_to_lambda("GET", f"/public/pass?token={tok}", {}, "")
+    assert pub_ok["statusCode"] == 200
+    pub_data = json.loads(pub_ok["body"])["data"]
+    assert pub_data["full_name"] == "Rohan Kapoor"
+    assert pub_data["qr_svg_data_uri"].startswith("data:image/svg+xml;base64,")
+    assert pub_data["guest_phone"] == ""
+
+    tampered = tok[:-4] + "0000"
+    pub_bad = dispatch_http_to_lambda("GET", f"/public/pass?token={tampered}", {}, "")
+    assert pub_bad["statusCode"] == 401
+
+
 
 

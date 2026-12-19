@@ -234,7 +234,7 @@ async function generateSeatPassPngBlob(passData) {
   });
 }
 
-export function QrPassCard({ passData, compact = false }) {
+export function QrPassCard({ passData, compact = false, publicView = false }) {
   const [copied, setCopied] = useState(false);
   const [phoneInput, setPhoneInput] = useState(passData?.guest_phone || '');
   const [busyDownload, setBusyDownload] = useState(false);
@@ -295,18 +295,26 @@ export function QrPassCard({ passData, compact = false }) {
 
   const normalizedPhoneDigits = phoneInput.replace(/[^\d]/g, '');
 
-  const buildWhatsappMessage = () =>
-    `Namaste ${passData.full_name} ji!\n\n` +
-    `Here are your seating details for *${passData.event_name || 'the wedding'}*` +
-    `${passData.venue_name ? ` at *${passData.venue_name}*` : ''}` +
-    `${passData.event_date ? ` (${passData.event_date})` : ''}:\n` +
-    `• *Table:* ${hasSeat ? `Table ${passData.table_number} (${passData.table_name})` : 'Pending'}\n` +
-    `• *Seat:* ${passData.seat_number ? `Seat #${passData.seat_number}` : 'TBD'}\n` +
-    `• *Section / Area:* ${passData.section_name || 'Main Hall'}\n` +
-    `• *Dietary:* ${String(passData.dietary_preferences || 'Vegetarian').replace('_', ' ')}\n` +
-    `• *Pass ID:* #${passData.pass_id || passData.guest_id}\n` +
-    `${passData.qr_token ? `• *QR Pass Token:*\n${passData.qr_token}\n` : ''}` +
-    `\nPlease attach/show the QR Seat Pass card image or the QR Pass Token above at the welcome check-in desk.`;
+  const buildWhatsappMessage = () => {
+    const passUrl =
+      passData.qr_token && typeof window !== 'undefined'
+        ? `${window.location.origin}/?pass=${encodeURIComponent(passData.qr_token)}`
+        : '';
+    return (
+      `Namaste ${passData.full_name} ji!\n\n` +
+      `Here are your seating details for *${passData.event_name || 'the wedding'}*` +
+      `${passData.venue_name ? ` at *${passData.venue_name}*` : ''}` +
+      `${passData.event_date ? ` (${passData.event_date})` : ''}:\n` +
+      `• *Table:* ${hasSeat ? `Table ${passData.table_number} (${passData.table_name})` : 'Pending'}\n` +
+      `• *Seat:* ${passData.seat_number ? `Seat #${passData.seat_number}` : 'TBD'}\n` +
+      `• *Section / Area:* ${passData.section_name || 'Main Hall'}\n` +
+      `• *Dietary:* ${String(passData.dietary_preferences || 'Vegetarian').replace('_', ' ')}\n` +
+      `• *Pass ID:* #${passData.pass_id || passData.guest_id}\n` +
+      `${passUrl ? `\n• *Open Your QR Code Pass (1-Tap):*\n${passUrl}\n` : ''}` +
+      `${passData.qr_token ? `\n• *QR Pass Token:*\n${passData.qr_token}\n` : ''}` +
+      `\nTap the link above to view your digital QR code pass at the check-in desk.`
+    );
+  };
 
   const copyBlobToClipboard = async (blob) => {
     if (
@@ -469,21 +477,23 @@ export function QrPassCard({ passData, compact = false }) {
           </div>
 
           {/* Guest Phone for Direct WhatsApp */}
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Phone className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-sub" />
-              <input
-                id={`pass-phone-${passData.guest_id || 'guest'}`}
-                name="guest_whatsapp_phone"
-                type="tel"
-                value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
-                placeholder="Guest WhatsApp # (e.g. 919876543210)"
-                aria-label="Guest WhatsApp phone number"
-                className="w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)] py-1.5 pl-8 pr-3 text-xs text-main placeholder:text-sub"
-              />
+          {!publicView && (
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Phone className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-sub" />
+                <input
+                  id={`pass-phone-${passData.guest_id || 'guest'}`}
+                  name="guest_whatsapp_phone"
+                  type="tel"
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                  placeholder="Guest WhatsApp # (e.g. 919876543210)"
+                  aria-label="Guest WhatsApp phone number"
+                  className="w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)] py-1.5 pl-8 pr-3 text-xs text-main placeholder:text-sub"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="flex flex-wrap gap-2 pt-0.5 text-xs">
             <button
@@ -499,19 +509,21 @@ export function QrPassCard({ passData, compact = false }) {
               )}
               Download Pass (PNG)
             </button>
-            <button
-              type="button"
-              disabled={busySend}
-              onClick={handleDownloadAndSendWhatsApp}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-            >
-              {busySend ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Send className="h-3.5 w-3.5" />
-              )}
-              Download &amp; Send WhatsApp
-            </button>
+            {!publicView && (
+              <button
+                type="button"
+                disabled={busySend}
+                onClick={handleDownloadAndSendWhatsApp}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {busySend ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Send className="h-3.5 w-3.5" />
+                )}
+                Download &amp; Send WhatsApp
+              </button>
+            )}
             {passData.qr_token && (
               <button
                 type="button"

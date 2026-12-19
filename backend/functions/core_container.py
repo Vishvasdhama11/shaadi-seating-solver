@@ -25,7 +25,7 @@ def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]
         return checkin_handler(event, context)
     if path.startswith("/qr/"):
         return qr_handler(event, context)
-    if path.startswith("/public/invite"):
+    if path.startswith("/public/invite") or path.startswith("/public/pass"):
         return invite_handler(event, context)
     if path.startswith("/ai/") or path.startswith("/demo/"):
         return ai_handler(event, context)
