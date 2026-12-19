@@ -8,8 +8,6 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
-  PlayCircle,
-  RotateCcw,
   Send,
   Sparkles,
   Table2,
@@ -21,6 +19,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { AlertBanner, LoadingSpinner, StatCard } from '../components/StatusFeedback';
+import { StatGuestsModal } from '../components/StatGuestsModal';
 
 function DonutChart({ segments, centerLabel, centerSub }) {
   const total = segments.reduce((acc, s) => acc + (s.value || 0), 0);
@@ -102,11 +101,10 @@ export function OverviewPage({
   isAdmin = true,
   onNavigate,
   onQuickOptimize,
-  onRefresh,
   optimizing,
 }) {
-  const [demoBusy, setDemoBusy] = useState(false);
   const [demoBanner, setDemoBanner] = useState(null);
+  const [activeStatKey, setActiveStatKey] = useState(null);
   const [aiQuestion, setAiQuestion] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiReply, setAiReply] = useState(null);
@@ -145,20 +143,6 @@ export function OverviewPage({
 
   const pct = (n) => (totalInvited > 0 ? Math.round((n / totalInvited) * 100) : 0);
 
-  const handleRunDemoScenario = async (scenario) => {
-    setDemoBusy(true);
-    setDemoBanner(null);
-    try {
-      const res = await api.runDemoScenario({ scenario });
-      setDemoBanner({ type: 'success', message: res.summary });
-      await onRefresh?.();
-    } catch (err) {
-      setDemoBanner({ type: 'error', message: err.message });
-    } finally {
-      setDemoBusy(false);
-    }
-  };
-
   const handleAskAi = async (mode = 'chat', customQ = null) => {
     const q = (customQ ?? aiQuestion).trim() || 'Summarize attendance and seating health.';
     setAiLoading(true);
@@ -174,18 +158,6 @@ export function OverviewPage({
 
   return (
     <div className="space-y-6">
-      {/* Demo Mode Indicator */}
-      {dashboard?.event?.is_demo_data && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--badge-soft)] px-4 py-2.5 text-xs">
-          <span className="font-semibold text-accent">
-            DEMO DATA ACTIVE · Simulated 400-Guest Indian Wedding Dataset (Kapoor &amp; Verma Royal Shaadi)
-          </span>
-          <span className="text-sub">
-            {stats.pending_capacity_requests || 0} pending capacity approval(s)
-          </span>
-        </div>
-      )}
-
       {/* Hero Banner */}
       <div className="surface-panel flex flex-col justify-between gap-4 p-5 sm:p-6 md:flex-row md:items-center">
         <div>
@@ -260,49 +232,6 @@ export function OverviewPage({
           >
             Review Capacity Approvals
           </button>
-        </div>
-      )}
-
-      {/* Hackathon Demo Scenario Bar */}
-      {isAdmin && (
-        <div className="surface-card flex flex-col justify-between gap-3 p-4 lg:flex-row lg:items-center">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-accent">
-              Hackathon Live Scenario Simulator (Demo Mode)
-            </p>
-            <p className="text-xs text-sub">
-              Demonstrate a 400-guest wedding with declines, no-shows, unexpected walk-ins, and real-time capacity protection.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2 text-xs">
-            <button
-              type="button"
-              disabled={demoBusy}
-              onClick={() => handleRunDemoScenario('wedding_day_400')}
-              className="btn-outline inline-flex items-center gap-1.5 rounded-xl px-3 py-2"
-            >
-              {demoBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlayCircle className="h-3.5 w-3.5 text-emerald-400" />}
-              Simulate 400-Guest Wedding Day
-            </button>
-            <button
-              type="button"
-              disabled={demoBusy}
-              onClick={() => handleRunDemoScenario('capacity_crunch_demo')}
-              className="btn-outline inline-flex items-center gap-1.5 rounded-xl px-3 py-2"
-            >
-              <AlertTriangle className="h-3.5 w-3.5 text-amber-400" />
-              Trigger Capacity Alert Demo
-            </button>
-            <button
-              type="button"
-              disabled={demoBusy}
-              onClick={() => handleRunDemoScenario('reset_400')}
-              className="btn-outline inline-flex items-center gap-1.5 rounded-xl px-3 py-2"
-            >
-              <RotateCcw className="h-3.5 w-3.5 text-accent" />
-              Reset 400-Guest Demo
-            </button>
-          </div>
         </div>
       )}
 
@@ -381,6 +310,7 @@ export function OverviewPage({
           value={totalInvited}
           subtitle={`Seated: ${occupiedSeats} · Adults ${stats.adults_count || 0} / Kids ${stats.children_count || 0}`}
           icon={Users}
+          onClick={() => setActiveStatKey('total')}
         />
         <StatCard
           label="Confirmed Guests"
@@ -388,6 +318,7 @@ export function OverviewPage({
           subtitle={`${pct(confirmed)}% of invite list`}
           icon={UserCheck}
           accent="emerald"
+          onClick={() => setActiveStatKey('confirmed')}
         />
         <StatCard
           label="Pending RSVPs"
@@ -395,6 +326,7 @@ export function OverviewPage({
           subtitle="Awaiting confirmation"
           icon={Clock}
           accent="amber"
+          onClick={() => setActiveStatKey('pending')}
         />
         <StatCard
           label="Declined / Cancelled"
@@ -402,6 +334,7 @@ export function OverviewPage({
           subtitle="Excluded from seating"
           icon={XCircle}
           accent="rose"
+          onClick={() => setActiveStatKey('cancelled')}
         />
         <StatCard
           label="Actual Arrivals (Checked In)"
@@ -409,6 +342,7 @@ export function OverviewPage({
           subtitle={`${stats.awaiting_arrival || 0} confirmed awaiting arrival`}
           icon={CheckCircle2}
           accent="emerald"
+          onClick={() => setActiveStatKey('checked_in')}
         />
         <StatCard
           label="No-Show Guests"
@@ -416,6 +350,7 @@ export function OverviewPage({
           subtitle="Seats reclaimable for walk-ins"
           icon={UserX}
           accent="rose"
+          onClick={() => setActiveStatKey('no_show')}
         />
         <StatCard
           label="Walk-Ins & Extra Guests"
@@ -423,12 +358,14 @@ export function OverviewPage({
           subtitle={`${extraGuests} extra family member(s)`}
           icon={UserPlus}
           accent="amber"
+          onClick={() => setActiveStatKey('walk_in')}
         />
         <StatCard
           label="Available / Occupied Seats"
           value={`${stats.available_seats || 0} / ${occupiedSeats}`}
           subtitle={`${utilPct}% of ${totalCap} capacity (${stats.occupied_tables || 0}/${stats.total_tables || 0} tables)`}
           icon={Armchair}
+          onClick={() => setActiveStatKey('seated')}
         />
         <StatCard
           label="Wheelchair-Accessible Seats"
@@ -436,14 +373,24 @@ export function OverviewPage({
           subtitle={`${stats.wheelchair_guest_count || 0} wheelchair guests`}
           icon={Accessibility}
           accent="emerald"
+          onClick={() => setActiveStatKey('wheelchair')}
         />
         <StatCard
           label="Warm-Zone Seats"
           value={stats.warm_zone_seats || 0}
           subtitle={`${stats.grandparent_count || 0} grandparents need warm zone`}
           icon={Table2}
+          onClick={() => setActiveStatKey('warm_zone')}
         />
       </div>
+
+      <StatGuestsModal
+        category={activeStatKey}
+        onClose={() => setActiveStatKey(null)}
+        guests={guests}
+        families={families}
+        onNavigate={onNavigate}
+      />
 
       {/* Charts Row: RSVP & Attendance Donut + Table Capacity Utilization */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

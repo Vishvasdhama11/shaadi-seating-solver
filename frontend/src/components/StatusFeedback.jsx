@@ -58,7 +58,7 @@ export function AlertBanner({ type = 'info', title, message, onClose, children }
   );
 }
 
-export function StatCard({ label, value, subtitle, icon: Icon, accent = 'gold' }) {
+export function StatCard({ label, value, subtitle, icon: Icon, accent = 'gold', onClick }) {
   const ring =
     accent === 'emerald'
       ? 'text-emerald-400 bg-emerald-500/15'
@@ -68,20 +68,36 @@ export function StatCard({ label, value, subtitle, icon: Icon, accent = 'gold' }
           ? 'text-rose-400 bg-rose-500/15'
           : 'text-accent bg-[var(--badge-soft)]';
 
+  const content = (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-sub">{label}</p>
+        <p className="mt-1.5 font-display text-3xl font-bold text-main">{value}</p>
+        {subtitle && <p className="mt-1 text-xs text-sub">{subtitle}</p>}
+      </div>
+      {Icon && (
+        <div className={`shrink-0 rounded-xl p-2.5 ${ring}`}>
+          <Icon className="h-5 w-5" />
+        </div>
+      )}
+    </div>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="surface-card w-full cursor-pointer p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent-gold)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] sm:p-5"
+      >
+        {content}
+      </button>
+    );
+  }
+
   return (
     <div className="surface-card p-4 transition-transform duration-200 hover:-translate-y-0.5 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase leading-snug tracking-wider text-sub">{label}</p>
-          <p className="mt-1.5 font-display text-3xl font-bold text-main">{value}</p>
-          {subtitle && <p className="mt-1 text-xs text-sub">{subtitle}</p>}
-        </div>
-        {Icon && (
-          <div className={`shrink-0 rounded-xl p-2.5 ${ring}`}>
-            <Icon className="h-5 w-5" />
-          </div>
-        )}
-      </div>
+      {content}
     </div>
   );
 }
