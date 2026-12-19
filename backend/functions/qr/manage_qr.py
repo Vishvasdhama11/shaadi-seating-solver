@@ -58,6 +58,12 @@ def _resolve_guest_from_token_or_pass_id(db, raw_token: str) -> Dict[str, Any]:
     if not cleaned:
         raise ValidationError("QR token or Pass ID is required.")
 
+    # Extract embedded SSS2/SSS1 token if user pasted multi-line WhatsApp share text
+    if not (cleaned.startswith("SSS1.") or cleaned.startswith("SSS2.")):
+        embedded = re.search(r"\b(SSS[12]\.[A-Za-z0-9_+=/.-]+)", cleaned)
+        if embedded:
+            cleaned = embedded.group(1).strip()
+
     if cleaned.startswith("SSS1.") or cleaned.startswith("SSS2."):
         claims = verify_qr_token(cleaned, expected_event_id=db.event_id)
         gid = claims.get("gid")
@@ -66,7 +72,8 @@ def _resolve_guest_from_token_or_pass_id(db, raw_token: str) -> Dict[str, Any]:
             raise NotFoundError("QR pass refers to a guest record that no longer exists.")
         return guest
 
-    normalized = re.sub(r"^PASS\s*", "", cleaned, flags=re.IGNORECASE).lstrip("#").strip().upper()
+    normalized = re.sub(r"^(?:PASS\s*ID|PASS|TOKEN)\s*:?\s*", "", cleaned, flags=re.IGNORECASE)
+    normalized = normalized.lstrip("#").strip().upper()
     if not re.fullmatch(r"[A-Z0-9_-]{4,64}", normalized):
         raise ValidationError("Invalid QR pass token or Pass ID format.")
 

@@ -293,4 +293,13 @@ def test_qr_pass_id_verify_and_guest_token_search(tmp_path, monkeypatch):
     )
     assert dup_res["statusCode"] == 409
 
+    # Multi-line WhatsApp message snippet with embedded SSS2 token verifies cleanly
+    whatsapp_snippet = f"• *Pass ID:* #48B3ED610ABA\n• *QR Pass Token:*\n{tok}"
+    wa_res = qr_handler(
+        _ev("POST", "/qr/verify", {"token": whatsapp_snippet, "auto_checkin": False}, token="dev-token-staff")
+    )
+    assert wa_res["statusCode"] == 200
+    assert json.loads(wa_res["body"])["data"]["pass"]["guest_id"] == "GST-77"
+
+
 

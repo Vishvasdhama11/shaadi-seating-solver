@@ -305,8 +305,25 @@ export function QrPassCard({ passData, compact = false }) {
     `• *Section / Area:* ${passData.section_name || 'Main Hall'}\n` +
     `• *Dietary:* ${String(passData.dietary_preferences || 'Vegetarian').replace('_', ' ')}\n` +
     `• *Pass ID:* #${passData.pass_id || passData.guest_id}\n` +
-    `${passData.qr_token ? `• *QR Token:* ${passData.qr_token}\n` : ''}` +
-    `\nPlease show the attached QR Seat Pass card at the welcome check-in desk.`;
+    `${passData.qr_token ? `• *QR Pass Token:*\n${passData.qr_token}\n` : ''}` +
+    `\nPlease attach/show the QR Seat Pass card image or the QR Pass Token above at the welcome check-in desk.`;
+
+  const copyBlobToClipboard = async (blob) => {
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard?.write &&
+      typeof window !== 'undefined' &&
+      typeof window.ClipboardItem !== 'undefined'
+    ) {
+      try {
+        await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
 
   const handleDownloadAndSendWhatsApp = async () => {
     setBusySend(true);
@@ -317,6 +334,7 @@ export function QrPassCard({ passData, compact = false }) {
       }
 
       const blob = await triggerPngDownload();
+      const copiedImg = await copyBlobToClipboard(blob);
       const message = buildWhatsappMessage();
       const file = new File([blob], pngFilename, { type: 'image/png' });
 
@@ -346,9 +364,13 @@ export function QrPassCard({ passData, compact = false }) {
         : `https://wa.me/?text=${encoded}`;
       window.open(waUrl, '_blank', 'noopener,noreferrer');
       setShareNote(
-        normalizedPhoneDigits
-          ? `Downloaded ${pngFilename} & opened WhatsApp for +${normalizedPhoneDigits} — attach the downloaded pass & hit Send!`
-          : `Downloaded ${pngFilename} & opened WhatsApp — select the guest contact & attach the pass image.`
+        copiedImg
+          ? `QR Pass PNG downloaded & copied! WhatsApp chat me Cmd+V (Paste) dabao QR code attach karne ke liye${
+              normalizedPhoneDigits ? ` (+${normalizedPhoneDigits})` : ''
+            }.`
+          : normalizedPhoneDigits
+            ? `Downloaded ${pngFilename} & opened WhatsApp for +${normalizedPhoneDigits} — attach the downloaded QR pass image & hit Send!`
+            : `Downloaded ${pngFilename} & opened WhatsApp — select contact, attach the downloaded QR pass image & hit Send.`
       );
     } finally {
       setBusySend(false);
