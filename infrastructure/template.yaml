@@ -777,6 +777,17 @@ Resources:
             TableName: !Ref SeatingAssignmentsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref EventSettingsTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - cognito-idp:ListUsersInGroup
+                - cognito-idp:AdminCreateUser
+                - cognito-idp:AdminSetUserPassword
+                - cognito-idp:AdminAddUserToGroup
+                - cognito-idp:AdminListGroupsForUser
+                - cognito-idp:AdminGetUser
+                - cognito-idp:AdminDeleteUser
+              Resource: !GetAtt CognitoUserPool.Arn
       Events:
         GetSettings:
           Type: Api
@@ -796,6 +807,40 @@ Resources:
             RestApiId: !Ref ShaadiApi
             Path: /dashboard
             Method: get
+        ListStaff:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /staff
+            Method: get
+        CreateStaff:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /staff
+            Method: post
+        DeleteStaff:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /staff
+            Method: delete
+        ForgotPassword:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /auth/forgot-password
+            Method: post
+            Auth:
+              Authorizer: NONE
+        ConfirmForgotPassword:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /auth/confirm-forgot-password
+            Method: post
+            Auth:
+              Authorizer: NONE
 
   ShaadiCoreLogGroup:
     Type: AWS::Logs::LogGroup

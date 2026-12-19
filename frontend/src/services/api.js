@@ -111,6 +111,16 @@ async function request(path, options = {}) {
 export const api = {
   // Auth
   login: (payload) => request('/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+  forgotPassword: (payload) =>
+    request('/auth/forgot-password', { method: 'POST', body: JSON.stringify(payload) }),
+  confirmForgotPassword: (payload) =>
+    request('/auth/confirm-forgot-password', { method: 'POST', body: JSON.stringify(payload) }),
+
+  // Staff Management (Admin-only via Amazon Cognito)
+  listStaff: () => request('/staff'),
+  createStaff: (payload) => request('/staff', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteStaff: (username) =>
+    request(`/staff?username=${encodeURIComponent(username)}`, { method: 'DELETE' }),
 
   // Dashboard & Settings
   getDashboard: () => request('/dashboard'),

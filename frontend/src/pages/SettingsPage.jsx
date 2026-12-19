@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import { api } from '../services/api';
 import { AlertBanner, LoadingSpinner } from '../components/StatusFeedback';
+import { StaffManagementCard } from '../components/StaffManagementCard';
 
 const DEFAULT_WEIGHTS = {
   family_together: 100,
@@ -224,6 +225,9 @@ export function SettingsPage({
           </div>
         </div>
       </div>
+
+      {/* Event Staff Account Management (Admin-only via Amazon Cognito) */}
+      <StaffManagementCard isAdmin={isAdmin} />
 
       <form onSubmit={handleSave} className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Wedding Info & Weights */}

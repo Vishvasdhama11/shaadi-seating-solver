@@ -7,6 +7,13 @@ from typing import Any, Dict
 from backend.shared.config import get_config
 from backend.shared.errors import AuthenticationError, ValidationError, parse_json_body, success_response
 from backend.shared.handler_utils import get_origin, handle_lambda
+from backend.shared.staff_auth import (
+    confirm_forgot_password,
+    create_staff_user,
+    delete_staff_user,
+    initiate_forgot_password,
+    list_staff_users,
+)
 from backend.shared.validators import get_section_name, is_child_guest, is_grandparent_guest, sanitize_text
 
 
@@ -202,6 +209,89 @@ def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]
             )
 
         return handle_lambda(event, context, _login, require_auth=False)
+
+    if path.endswith("/auth/forgot-password") and method == "POST":
+        def _forgot_password(evt, db, user):
+            origin = get_origin(evt)
+            payload = parse_json_body(evt)
+            res = initiate_forgot_password(db, email=str(payload.get("email", "")))
+            return success_response(
+                res,
+                message="If an account exists for this email, a verification code has been sent via AWS Cognito.",
+                origin=origin,
+            )
+
+        return handle_lambda(event, context, _forgot_password, require_auth=False)
+
+    if path.endswith("/auth/confirm-forgot-password") and method == "POST":
+        def _confirm_forgot_password(evt, db, user):
+            origin = get_origin(evt)
+            payload = parse_json_body(evt)
+            res = confirm_forgot_password(
+                db,
+                email=str(payload.get("email", "")),
+                code=str(payload.get("code", "")),
+                new_password=str(payload.get("new_password", "")),
+            )
+            return success_response(
+                res,
+                message="Password updated successfully in Amazon Cognito. You can sign in now.",
+                origin=origin,
+            )
+
+        return handle_lambda(event, context, _confirm_forgot_password, require_auth=False)
+
+    if path.endswith("/staff"):
+        if method == "GET":
+            return handle_lambda(
+                event,
+                context,
+                lambda evt, db, user: success_response(list_staff_users(db), origin=get_origin(evt)),
+                required_roles=["admin"],
+            )
+        if method == "POST":
+            def _create_staff(evt, db, user):
+                origin = get_origin(evt)
+                payload = parse_json_body(evt)
+                created = create_staff_user(
+                    db,
+                    email=str(payload.get("email", "")),
+                    name=str(payload.get("name", "")),
+                    password=str(payload.get("password", "")),
+                    actor_email=user.email if user else "admin",
+                )
+                return success_response(
+                    created,
+                    status_code=201,
+                    message=f"Staff account created for {created.get('email')}.",
+                    origin=origin,
+                )
+
+            return handle_lambda(event, context, _create_staff, required_roles=["admin"])
+        if method == "DELETE":
+            def _delete_staff(evt, db, user):
+                origin = get_origin(evt)
+                qs = evt.get("queryStringParameters") or {}
+                payload = parse_json_body(evt)
+                identifier = (
+                    qs.get("username")
+                    or qs.get("email")
+                    or payload.get("username")
+                    or payload.get("email")
+                    or ""
+                )
+                removed = delete_staff_user(
+                    db,
+                    identifier=str(identifier),
+                    actor_email=user.email if user else "admin",
+                )
+                return success_response(
+                    removed,
+                    message=f"Deleted staff account {removed.get('email')}.",
+                    origin=origin,
+                )
+
+            return handle_lambda(event, context, _delete_staff, required_roles=["admin"])
 
     if path.endswith("/dashboard"):
         return handle_lambda(

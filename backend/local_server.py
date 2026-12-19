@@ -53,7 +53,9 @@ def resolve_route(method: str, path: str) -> Tuple[Optional[Callable], Dict[str,
     if clean == "/health":
         return None, {}
 
-    if clean == "/auth/login" and method == "POST":
+    if clean in {"/auth/login", "/auth/forgot-password", "/auth/confirm-forgot-password"} and method == "POST":
+        return settings_handler, {}
+    if clean == "/staff" and method in {"GET", "POST", "DELETE", "OPTIONS"}:
         return settings_handler, {}
     if clean == "/dashboard" and method == "GET":
         return settings_handler, {}
