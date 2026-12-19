@@ -245,3 +245,52 @@ def test_cognito_uuid_event_id_claim_does_not_block_access():
     assert user.role == "admin"
     assert user.allowed_event_id is None
 
+
+def test_qr_pass_id_verify_and_guest_token_search(tmp_path, monkeypatch):
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
+
+    db = DatabaseClient(event_id="shaadi-2026-royal-palace")
+    db.create_table({"table_id": "TBL-01", "table_name": "Mandap 1", "table_number": 1, "capacity": 4, "location": "vip_pavilion", "temperature_zone": "warm", "wheelchair_accessible": True})
+    db.save_family({"family_id": "FAM-KAPOOR", "family_name": "Kapoor Family"})
+    db.create_guest({
+        "guest_id": "GST-77",
+        "qr_pass_id": "48B3ED610ABA",
+        "full_name": "Rohan Kapoor",
+        "age": 29,
+        "family_id": "FAM-KAPOOR",
+        "rsvp_status": "confirmed",
+        "assigned_table_id": "TBL-01",
+        "assigned_seat_number": 3,
+    })
+
+    # Search guests by #PassID, plain PassID, and full SSS2 token
+    tok = generate_qr_token("shaadi-2026-royal-palace", "GST-77", "FAM-KAPOOR", "48B3ED610ABA")
+    for q in ("#48B3ED610ABA", "48B3ED610ABA", tok):
+        search_res = dispatch_http_to_lambda(
+            "GET",
+            f"/guests?search={q}",
+            {"Authorization": "Bearer dev-token-staff"},
+            "",
+        )
+        assert search_res["statusCode"] == 200
+        rows = json.loads(search_res["body"])["data"]["guests"]
+        assert len(rows) == 1
+        assert rows[0]["guest_id"] == "GST-77"
+
+    # Verify pass using "#48B3ED610ABA" (Pass ID printed on card/WhatsApp)
+    verify_res = qr_handler(
+        _ev("POST", "/qr/verify", {"token": "#48B3ED610ABA", "auto_checkin": True}, token="dev-token-staff")
+    )
+    assert verify_res["statusCode"] == 200
+    v_data = json.loads(verify_res["body"])["data"]
+    assert v_data["pass"]["guest_id"] == "GST-77"
+    assert v_data["pass"]["checkin_status"] == "checked_in"
+
+    # Duplicate check-in via Pass ID still blocked
+    dup_res = qr_handler(
+        _ev("POST", "/qr/verify", {"token": "PASS #48B3ED610ABA", "auto_checkin": True}, token="dev-token-staff")
+    )
+    assert dup_res["statusCode"] == 409
+
+

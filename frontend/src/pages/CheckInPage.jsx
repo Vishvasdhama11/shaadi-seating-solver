@@ -19,7 +19,7 @@ import jsQR from 'jsqr';
 import { api } from '../services/api';
 import { AlertBanner, Modal } from '../components/StatusFeedback';
 import { QrPassCard } from '../components/QrPassCard';
-import { getFamilyDisplayName } from '../utils/seatingRules';
+import { getFamilyDisplayName, matchesGuestQuery } from '../utils/seatingRules';
 
 export function CheckInPage({
   guests = [],
@@ -204,8 +204,7 @@ export function CheckInPage({
       if (filterMode === 'no_show' && cs !== 'no_show') return false;
       if (q) {
         const famName = getFamilyDisplayName(families, g.family_id);
-        const hay = `${g.full_name} ${g.guest_id} ${g.family_id} ${famName}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+        if (!matchesGuestQuery(g, q, famName)) return false;
       }
       return true;
     });
@@ -769,7 +768,7 @@ export function CheckInPage({
                 rows={2}
                 value={qrInput}
                 onChange={(e) => setQrInput(e.target.value)}
-                placeholder="SSS2.... or SSS1...."
+                placeholder="SSS2.... or Pass ID (e.g. #48B3ED610ABA)..."
                 className="w-full rounded-xl border border-[var(--border-card)] bg-[var(--bg-input)] p-3 font-mono text-xs text-main"
               />
               <button

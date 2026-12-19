@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { Modal } from './StatusFeedback';
+import { matchesGuestQuery } from '../utils/seatingRules';
 
 const STAT_META = {
   total: {
@@ -90,9 +91,7 @@ export function StatGuestsModal({ category, onClose, guests = [], families = [],
     if (!q) return base;
     return base.filter((g) => {
       const fam = familyMap[g.family_id] || g.family_id || '';
-      return `${g.full_name} ${fam} ${g.relationship || ''} ${g.phone || ''} ${g.email || ''} ${g.assigned_table_id || ''}`
-        .toLowerCase()
-        .includes(q);
+      return matchesGuestQuery(g, q, fam);
     });
   }, [guests, meta, query, familyMap]);
 

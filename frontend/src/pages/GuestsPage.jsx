@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { AlertBanner, ConfirmDialog, Modal } from '../components/StatusFeedback';
+import { getFamilyDisplayName, matchesGuestQuery } from '../utils/seatingRules';
 
 const EMPTY_FORM = {
   full_name: '',
@@ -79,8 +80,8 @@ export function GuestsPage({
       if (activeFamilyFilter !== 'all' && g.family_id !== activeFamilyFilter) return false;
       if (activeRsvpFilter !== 'all' && g.rsvp_status !== activeRsvpFilter) return false;
       if (searchTerm) {
-        const hay = `${g.full_name} ${g.guest_id} ${g.family_id} ${g.relationship}`.toLowerCase();
-        if (!hay.includes(searchTerm)) return false;
+        const famName = getFamilyDisplayName(families, g.family_id);
+        if (!matchesGuestQuery(g, searchTerm, famName)) return false;
       }
       return true;
     });
@@ -95,7 +96,7 @@ export function GuestsPage({
         : String(vb).localeCompare(String(va));
     });
     return list;
-  }, [guests, activeFamilyFilter, activeRsvpFilter, searchTerm, sortBy, sortDir]);
+  }, [guests, families, activeFamilyFilter, activeRsvpFilter, searchTerm, sortBy, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);

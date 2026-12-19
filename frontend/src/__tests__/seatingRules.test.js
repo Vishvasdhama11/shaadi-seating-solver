@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateTableEligibility } from '../utils/seatingRules';
+import { evaluateTableEligibility, matchesGuestQuery } from '../utils/seatingRules';
 
 describe('evaluateTableEligibility hard constraints', () => {
   const warmWcTable = {
@@ -79,5 +79,20 @@ describe('evaluateTableEligibility hard constraints', () => {
     expect(res.eligible).toBe(false);
     expect(res.code).toBe('TABLE_FULL');
     expect(res.canSwap).toBe(true);
+  });
+
+  it('matches guests by Pass ID (#token), SSS2 QR token, and guest ID', () => {
+    const guest = {
+      guest_id: 'GST-77',
+      qr_pass_id: '48B3ED610ABA',
+      full_name: 'Rohan Kapoor',
+      family_id: 'FAM-KAPOOR',
+      relationship: 'cousin',
+    };
+    expect(matchesGuestQuery(guest, '#48B3ED610ABA', 'Kapoor Family')).toBe(true);
+    expect(matchesGuestQuery(guest, '48b3ed610aba', 'Kapoor Family')).toBe(true);
+    expect(matchesGuestQuery(guest, 'PASS #48B3ED610ABA', 'Kapoor Family')).toBe(true);
+    expect(matchesGuestQuery(guest, 'SSS2.GST-77.deadbeef.cafebabe1234', 'Kapoor Family')).toBe(true);
+    expect(matchesGuestQuery(guest, '#NOTFOUND999', 'Kapoor Family')).toBe(false);
   });
 });

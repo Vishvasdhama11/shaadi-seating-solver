@@ -1,5 +1,6 @@
 """Lambda handler: manage_qr (GET /qr/pass, POST /qr/verify) with zero PII in QR tokens."""
 
+import re
 from typing import Any, Dict, List
 
 from backend.shared.database import utc_now_iso
@@ -52,6 +53,32 @@ def _format_pass(db, guest: Dict[str, Any], table: Dict[str, Any], family: Dict[
     }
 
 
+def _resolve_guest_from_token_or_pass_id(db, raw_token: str) -> Dict[str, Any]:
+    cleaned = (raw_token or "").strip()
+    if not cleaned:
+        raise ValidationError("QR token or Pass ID is required.")
+
+    if cleaned.startswith("SSS1.") or cleaned.startswith("SSS2."):
+        claims = verify_qr_token(cleaned, expected_event_id=db.event_id)
+        gid = claims.get("gid")
+        guest = db.get_guest(gid)
+        if not guest:
+            raise NotFoundError("QR pass refers to a guest record that no longer exists.")
+        return guest
+
+    normalized = re.sub(r"^PASS\s*", "", cleaned, flags=re.IGNORECASE).lstrip("#").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9_-]{4,64}", normalized):
+        raise ValidationError("Invalid QR pass token or Pass ID format.")
+
+    for candidate in db.list_guests():
+        pass_id = str(candidate.get("qr_pass_id") or "").strip().upper()
+        guest_id = str(candidate.get("guest_id") or "").strip().upper()
+        if (pass_id and pass_id == normalized) or (guest_id and guest_id == normalized):
+            return candidate
+
+    raise NotFoundError(f"No pass found matching '{cleaned}'.")
+
+
 def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]:
     method = str(event.get("httpMethod", "GET")).upper()
     path = str(event.get("path", ""))
@@ -92,11 +119,8 @@ def lambda_handler(event: Dict[str, Any], context: Any = None) -> Dict[str, Any]
         token = str(payload.get("token", "")).strip()
         auto_checkin = bool(payload.get("auto_checkin", False))
 
-        claims = verify_qr_token(token, expected_event_id=db.event_id)
-        gid = claims.get("gid")
-        guest = db.get_guest(gid)
-        if not guest:
-            raise NotFoundError("QR pass refers to a guest record that no longer exists.")
+        guest = _resolve_guest_from_token_or_pass_id(db, token)
+        gid = guest["guest_id"]
 
         if guest.get("rsvp_status") == "cancelled":
             raise ConflictError(

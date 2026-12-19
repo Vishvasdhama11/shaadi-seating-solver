@@ -22,6 +22,34 @@ export function getFamilyDisplayName(families, familyId) {
   return familyId.replace(/^FAM-/, '').replaceAll('-', ' ') + ' Family';
 }
 
+export function matchesGuestQuery(guest, rawQuery, familyName = '') {
+  const raw = String(rawQuery || '').trim().toLowerCase();
+  if (!raw) return true;
+  const clean = raw.replace(/^pass\s*/i, '').replace(/^#/, '').trim();
+  const sss2Parts = raw.startsWith('sss2.') ? raw.split('.') : [];
+  const tokenGuestId = sss2Parts.length >= 2 ? sss2Parts[1] : '';
+  if (tokenGuestId && String(guest?.guest_id || '').toLowerCase() === tokenGuestId) {
+    return true;
+  }
+  const hay = [
+    guest?.full_name,
+    guest?.guest_id,
+    guest?.qr_pass_id,
+    guest?.qr_pass_id ? `#${guest.qr_pass_id}` : '',
+    guest?.family_id,
+    familyName,
+    guest?.relationship,
+    guest?.phone,
+    guest?.email,
+    guest?.assigned_table_id,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  return hay.includes(raw) || (clean ? hay.includes(clean) : false);
+}
+
 export function evaluateTableEligibility({
   guest,
   table,
