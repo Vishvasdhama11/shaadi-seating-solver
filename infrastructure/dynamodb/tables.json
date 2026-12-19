@@ -1,0 +1,19 @@
+{
+  "tables": [
+    {
+      "name": "ShaadiGuests",
+      "partitionKey": "PK (EVENT#<event_id>)",
+      "sortKey": "SK (GUEST#<guest_id>)",
+      "gsis": [
+        {"indexName": "GSI1", "pk": "GSI1PK (EVENT#<id>#FAMILY#<family_id>)", "sk": "GSI1SK"},
+        {"indexName": "GSI2", "pk": "GSI2PK (EVENT#<id>#RSVP#<status>)", "sk": "GSI2SK"},
+        {"indexName": "GSI3", "pk": "GSI3PK (EVENT#<id>#TABLE#<table_id>)", "sk": "GSI3SK"}
+      ]
+    },
+    {"name": "ShaadiFamilies", "partitionKey": "PK", "sortKey": "SK (FAMILY#<family_id>)"},
+    {"name": "ShaadiTables", "partitionKey": "PK", "sortKey": "SK (TABLE#<table_id>)"},
+    {"name": "ShaadiSeatingPlans", "partitionKey": "PK", "sortKey": "SK (PLAN#<plan_id> | CURRENT_PLAN)"},
+    {"name": "ShaadiSeatingAssignments", "partitionKey": "PK (EVENT#<id>#PLAN#<plan_id>)", "sortKey": "SK (ASSIGN#<guest_id>)"},
+    {"name": "ShaadiEventSettings", "partitionKey": "PK", "sortKey": "SK (SETTINGS#MAIN | AUDIT# | NOTIF# | WORKFLOW#)"}
+  ]
+}

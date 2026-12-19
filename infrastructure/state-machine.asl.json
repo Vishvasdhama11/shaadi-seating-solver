@@ -1,0 +1,204 @@
+{
+  "Comment": "Shaadi Seating Solver - 8-Step Constrained Seating Replanning State Machine",
+  "StartAt": "ValidateGuestData",
+  "States": {
+    "ValidateGuestData": {
+      "Type": "Task",
+      "Resource": "${StepFunctionsTaskLambdaArn}",
+      "Parameters": {
+        "step": "ValidateGuestData",
+        "input.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "NotifyAdminFailure"
+        }
+      ],
+      "Next": "FetchConfirmedGuests"
+    },
+    "FetchConfirmedGuests": {
+      "Type": "Task",
+      "Resource": "${StepFunctionsTaskLambdaArn}",
+      "Parameters": {
+        "step": "FetchConfirmedGuests",
+        "input.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "NotifyAdminFailure"
+        }
+      ],
+      "Next": "FetchAvailableTables"
+    },
+    "FetchAvailableTables": {
+      "Type": "Task",
+      "Resource": "${StepFunctionsTaskLambdaArn}",
+      "Parameters": {
+        "step": "FetchAvailableTables",
+        "input.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "NotifyAdminFailure"
+        }
+      ],
+      "Next": "RunSeatingOptimizer"
+    },
+    "RunSeatingOptimizer": {
+      "Type": "Task",
+      "Resource": "${StepFunctionsTaskLambdaArn}",
+      "Parameters": {
+        "step": "RunSeatingOptimizer",
+        "input.$": "$"
+      },
+      "TimeoutSeconds": 45,
+      "Retry": [
+        {
+          "ErrorEquals": ["Lambda.ServiceException", "Lambda.AWSLambdaException"],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 2,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "NotifyAdminFailure"
+        }
+      ],
+      "Next": "CheckOptimizerFeasible"
+    },
+    "CheckOptimizerFeasible": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.feasible",
+          "BooleanEquals": true,
+          "Next": "ValidateSeatingConstraints"
+        }
+      ],
+      "Default": "NotifyAdminFailure"
+    },
+    "ValidateSeatingConstraints": {
+      "Type": "Task",
+      "Resource": "${StepFunctionsTaskLambdaArn}",
+      "Parameters": {
+        "step": "ValidateSeatingConstraints",
+        "input.$": "$"
+      },
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "NotifyAdminFailure"
+        }
+      ],
+      "Next": "CheckConstraintsPassed"
+    },
+    "CheckConstraintsPassed": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.validation.valid",
+          "BooleanEquals": true,
+          "Next": "SaveValidSeatingPlan"
+        }
+      ],
+      "Default": "NotifyAdminFailure"
+    },
+    "SaveValidSeatingPlan": {
+      "Type": "Task",
+      "Resource": "${StepFunctionsTaskLambdaArn}",
+      "Parameters": {
+        "step": "SaveValidSeatingPlan",
+        "input.$": "$"
+      },
+      "Retry": [
+        {
+          "ErrorEquals": ["ProvisionedThroughputExceededException", "TransactionConflictException"],
+          "IntervalSeconds": 1,
+          "MaxAttempts": 3,
+          "BackoffRate": 2.0
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "NotifyAdminFailure"
+        }
+      ],
+      "Next": "GenerateReport"
+    },
+    "GenerateReport": {
+      "Type": "Task",
+      "Resource": "${StepFunctionsTaskLambdaArn}",
+      "Parameters": {
+        "step": "GenerateReport",
+        "input.$": "$"
+      },
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.error",
+          "Next": "NotifyAdminFailure"
+        }
+      ],
+      "Next": "NotifyAdmin"
+    },
+    "NotifyAdmin": {
+      "Type": "Task",
+      "Resource": "${StepFunctionsTaskLambdaArn}",
+      "Parameters": {
+        "step": "NotifyAdmin",
+        "input.$": "$"
+      },
+      "End": true
+    },
+    "NotifyAdminFailure": {
+      "Type": "Task",
+      "Resource": "${StepFunctionsTaskLambdaArn}",
+      "Parameters": {
+        "step": "NotifyAdmin",
+        "input.$": "$"
+      },
+      "Next": "WorkflowFailed"
+    },
+    "WorkflowFailed": {
+      "Type": "Fail",
+      "Error": "SeatingConstraintWorkflowFailed",
+      "Cause": "Seating optimization or hard-constraint validation failed; previous valid plan was preserved."
+    }
+  }
+}

@@ -1,0 +1,10 @@
+FROM public.ecr.aws/lambda/python:3.12
+
+COPY backend/requirements.txt ${LAMBDA_TASK_ROOT}/
+RUN pip install --no-cache-dir -r ${LAMBDA_TASK_ROOT}/requirements.txt
+
+COPY backend ${LAMBDA_TASK_ROOT}/backend
+COPY scripts ${LAMBDA_TASK_ROOT}/scripts
+RUN chmod -R a+rX ${LAMBDA_TASK_ROOT}/backend ${LAMBDA_TASK_ROOT}/scripts
+
+CMD ["backend.functions.core_container.lambda_handler"]

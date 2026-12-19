@@ -1,0 +1,934 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Shaadi Seating Solver - Smart Wedding Seating Management Platform
+  (Cognito + API Gateway + Lambda + OR-Tools + DynamoDB + Step Functions + S3 + SNS)
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+  CorsAllowedOrigins:
+    Type: String
+    Default: http://localhost:5173
+  BedrockModelId:
+    Type: String
+    Default: ''
+    Description: Optional Amazon Bedrock foundation model ID (e.g. amazon.nova-lite-v1:0)
+  QrSigningSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Secret key for HMAC-SHA256 QR pass signing (mandatory, min 32 chars)
+  IncludeLocalhostCallbacks:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Include http://localhost:5173 in Cognito callback/logout URLs (dev only)
+
+Conditions:
+  UseLocalhostCallbacks: !Equals [!Ref IncludeLocalhostCallbacks, 'true']
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 1024
+    Tracing: Active
+    Environment:
+      Variables:
+        APP_ENV: !Ref EnvironmentName
+        STORAGE_BACKEND: dynamodb
+        EVENT_ID: shaadi-2026-royal-palace
+        DYNAMODB_GUESTS_TABLE: !Ref GuestsTable
+        DYNAMODB_FAMILIES_TABLE: !Ref FamiliesTable
+        DYNAMODB_TABLES_TABLE: !Ref TablesTable
+        DYNAMODB_PLANS_TABLE: !Ref SeatingPlansTable
+        DYNAMODB_ASSIGNMENTS_TABLE: !Ref SeatingAssignmentsTable
+        DYNAMODB_SETTINGS_TABLE: !Ref EventSettingsTable
+        S3_REPORTS_BUCKET: !Ref ReportsBucket
+        SNS_ADMIN_TOPIC_ARN: !Ref AdminNotificationsTopic
+        COGNITO_USER_POOL_ID: !Ref CognitoUserPool
+        COGNITO_CLIENT_ID: !Ref CognitoUserPoolClient
+        COGNITO_REGION: !Ref AWS::Region
+        ALLOW_DEV_AUTH: 'false'
+        CORS_ALLOWED_ORIGINS: !Ref CorsAllowedOrigins
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+        BEDROCK_REGION: !Ref AWS::Region
+        QR_SIGNING_SECRET: !Ref QrSigningSecret
+
+Resources:
+  # ==========================================================
+  # Authentication - Amazon Cognito
+  # ==========================================================
+  CognitoUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub shaadi-seating-users-${EnvironmentName}
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+      Schema:
+        - Name: email
+          Required: true
+          Mutable: true
+        - Name: name
+          Required: true
+          Mutable: true
+
+  CognitoUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub shaadi-seating-web-${EnvironmentName}
+      UserPoolId: !Ref CognitoUserPool
+      GenerateSecret: false
+      TokenValidityUnits:
+        AccessToken: hours
+        IdToken: hours
+        RefreshToken: days
+      AccessTokenValidity: 24
+      IdTokenValidity: 24
+      RefreshTokenValidity: 30
+      SupportedIdentityProviders:
+        - COGNITO
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - email
+        - openid
+        - profile
+      PreventUserExistenceErrors: ENABLED
+      CallbackURLs: !If
+        - UseLocalhostCallbacks
+        - - !Ref CorsAllowedOrigins
+          - http://localhost:5173
+        - - !Ref CorsAllowedOrigins
+      LogoutURLs: !If
+        - UseLocalhostCallbacks
+        - - !Ref CorsAllowedOrigins
+          - http://localhost:5173
+        - - !Ref CorsAllowedOrigins
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  CognitoAdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: admin
+      Description: Full wedding coordinator privileges
+      UserPoolId: !Ref CognitoUserPool
+
+  CognitoStaffGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: staff
+      Description: Read-only floor plan and seating chart staff
+      UserPoolId: !Ref CognitoUserPool
+
+  # ==========================================================
+  # Storage & Notifications - S3 & SNS
+  # ==========================================================
+  ReportsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub shaadi-seating-reports-${EnvironmentName}-${AWS::AccountId}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireTemporaryReports
+            Prefix: reports/
+            Status: Enabled
+            ExpirationInDays: 30
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  AdminNotificationsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub shaadi-seating-admin-alerts-${EnvironmentName}
+
+  # ==========================================================
+  # Database - 6 Amazon DynamoDB Tables
+  # ==========================================================
+  GuestsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ShaadiGuests-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+        - AttributeName: GSI2PK
+          AttributeType: S
+        - AttributeName: GSI2SK
+          AttributeType: S
+        - AttributeName: GSI3PK
+          AttributeType: S
+        - AttributeName: GSI3SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI2
+          KeySchema:
+            - AttributeName: GSI2PK
+              KeyType: HASH
+            - AttributeName: GSI2SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI3
+          KeySchema:
+            - AttributeName: GSI3PK
+              KeyType: HASH
+            - AttributeName: GSI3SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  FamiliesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ShaadiFamilies-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+
+  TablesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ShaadiTables-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+
+  SeatingPlansTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ShaadiSeatingPlans-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+
+  SeatingAssignmentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ShaadiSeatingAssignments-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+
+  EventSettingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub ShaadiEventSettings-${EnvironmentName}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+
+  # ==========================================================
+  # API Gateway + Cognito Authorizer
+  # ==========================================================
+  ShaadiApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub shaadi-seating-api-${EnvironmentName}
+      StageName: !Ref EnvironmentName
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod: "*"
+          ThrottlingBurstLimit: 50
+          ThrottlingRateLimit: 25
+      Cors:
+        AllowMethods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization,X-Event-Id,Idempotency-Key'"
+        AllowOrigin: !Sub "'${CorsAllowedOrigins}'"
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        AddDefaultAuthorizerToCorsPreflight: false
+        Authorizers:
+          CognitoAuthorizer:
+            UserPoolArn: !GetAtt CognitoUserPool.Arn
+      GatewayResponses:
+        DEFAULT_4XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${CorsAllowedOrigins}'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization,X-Event-Id,Idempotency-Key'"
+              Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+        DEFAULT_5XX:
+          ResponseParameters:
+            Headers:
+              Access-Control-Allow-Origin: !Sub "'${CorsAllowedOrigins}'"
+              Access-Control-Allow-Headers: "'Content-Type,Authorization,X-Event-Id,Idempotency-Key'"
+              Access-Control-Allow-Methods: "'GET,POST,PUT,DELETE,OPTIONS'"
+
+  # ==========================================================
+  # Lambda Functions
+  # ==========================================================
+  CreateGuestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.guests.create_guest.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventSettingsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AdminNotificationsTopic.TopicName
+      Events:
+        CreateGuest:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /guests
+            Method: post
+        ImportGuests:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /guests/import
+            Method: post
+        BulkUpdateGuests:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /guests/bulk-update
+            Method: put
+
+  ListGuestsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.guests.list_guests.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref GuestsTable
+      Events:
+        ListGuests:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /guests
+            Method: get
+        GetGuest:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /guests/{id}
+            Method: get
+
+  UpdateGuestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.guests.update_guest.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventSettingsTable
+      Events:
+        UpdateGuest:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /guests/{id}
+            Method: put
+
+  DeleteGuestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.guests.delete_guest.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SeatingPlansTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SeatingAssignmentsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventSettingsTable
+      Events:
+        DeleteGuest:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /guests/{id}
+            Method: delete
+
+  ManageFamiliesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.families.create_family.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FamiliesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventSettingsTable
+      Events:
+        ListFamilies:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /families
+            Method: get
+        CreateFamily:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /families
+            Method: post
+        UpdateFamily:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /families/{id}
+            Method: put
+
+  CreateTableFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.tables.create_table.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TablesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventSettingsTable
+      Events:
+        ListTables:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /tables
+            Method: get
+        CreateTable:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /tables
+            Method: post
+        DeleteTable:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /tables/{id}
+            Method: delete
+
+  UpdateTableFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.tables.update_table.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TablesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventSettingsTable
+      Events:
+        UpdateTable:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /tables/{id}
+            Method: put
+
+  # ==========================================================
+  # Unified Container Lambda (OR-Tools, QR, Check-In, AI, Invite, Step Functions)
+  # ==========================================================
+  ShaadiCoreFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      Dockerfile: infrastructure/Dockerfile.lambda
+      DockerContext: ..
+    Properties:
+      PackageType: Image
+      ImageConfig:
+        Command:
+          - backend.functions.core_container.lambda_handler
+      MemorySize: 2048
+      Timeout: 60
+      Environment:
+        Variables:
+          STEP_FUNCTIONS_STATE_MACHINE_ARN: !Sub arn:aws:states:${AWS::Region}:${AWS::AccountId}:stateMachine:ShaadiSeatingWorkflow-${EnvironmentName}
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref FamiliesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref TablesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SeatingPlansTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SeatingAssignmentsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventSettingsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AdminNotificationsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - states:StartExecution
+              Resource: !Sub arn:aws:states:${AWS::Region}:${AWS::AccountId}:stateMachine:ShaadiSeatingWorkflow-${EnvironmentName}
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource:
+                - !Sub arn:aws:bedrock:${AWS::Region}::foundation-model/*
+      Events:
+        GenerateSeating:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /seating/generate
+            Method: post
+        GenerateAlternatives:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /seating/alternatives
+            Method: post
+        UpdateRsvp:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /rsvp/update
+            Method: post
+        CheckinPost:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /checkin
+            Method: post
+        CheckinWalkin:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /checkin/walkin
+            Method: post
+        CheckinOverride:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /checkin/approve-override
+            Method: post
+        CheckinEvents:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /checkin/events
+            Method: get
+        GetQrPass:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /qr/pass
+            Method: get
+        VerifyQrPass:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /qr/verify
+            Method: post
+        GetPublicInvite:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /public/invite
+            Method: get
+            Auth:
+              Authorizer: NONE
+        PostPublicInviteRsvp:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /public/invite/rsvp
+            Method: post
+            Auth:
+              Authorizer: NONE
+        AiAssistant:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /ai/assistant
+            Method: post
+        DemoScenario:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /demo/scenario
+            Method: post
+
+  ValidateSeatingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.seating.validate_seating.lambda_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref TablesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SeatingPlansTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SeatingAssignmentsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventSettingsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AdminNotificationsTopic.TopicName
+      Events:
+        ValidateSeating:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /seating/validate
+            Method: post
+        ManualUpdateSeating:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /seating/manual-update
+            Method: post
+
+  GetSeatingPlanFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.seating.get_seating_plan.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref SeatingPlansTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref SeatingAssignmentsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref EventSettingsTable
+      Events:
+        GetCurrentSeating:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /seating/current
+            Method: get
+        GetSeatingHistory:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /seating/history
+            Method: get
+        RestoreSeatingPlan:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /seating/restore
+            Method: post
+
+  ExportReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.reports.export_report.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref FamiliesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref TablesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref SeatingPlansTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref SeatingAssignmentsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref EventSettingsTable
+        - S3WritePolicy:
+            BucketName: !Ref ReportsBucket
+      Events:
+        ExportReport:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /reports/seating
+            Method: get
+
+  ManageSettingsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.settings.manage_settings.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref FamiliesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref TablesTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref SeatingPlansTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref SeatingAssignmentsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventSettingsTable
+      Events:
+        GetSettings:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /settings
+            Method: get
+        UpdateSettings:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /settings
+            Method: put
+        GetDashboard:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /dashboard
+            Method: get
+
+  ShaadiCoreLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ShaadiCoreFunction}
+      RetentionInDays: 14
+
+  CreateGuestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${CreateGuestFunction}
+      RetentionInDays: 14
+  ListGuestsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ListGuestsFunction}
+      RetentionInDays: 14
+  UpdateGuestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${UpdateGuestFunction}
+      RetentionInDays: 14
+  DeleteGuestLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${DeleteGuestFunction}
+      RetentionInDays: 14
+  ManageFamiliesLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ManageFamiliesFunction}
+      RetentionInDays: 14
+  CreateTableLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${CreateTableFunction}
+      RetentionInDays: 14
+  UpdateTableLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${UpdateTableFunction}
+      RetentionInDays: 14
+  ValidateSeatingLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ValidateSeatingFunction}
+      RetentionInDays: 14
+  GetSeatingPlanLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${GetSeatingPlanFunction}
+      RetentionInDays: 14
+  ManageSettingsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${ManageSettingsFunction}
+      RetentionInDays: 14
+
+  RsvpReminderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: python3.12
+      CodeUri: ../
+      Handler: backend.functions.reminders.rsvp_reminder.lambda_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref GuestsTable
+        - DynamoDBReadPolicy:
+            TableName: !Ref FamiliesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref EventSettingsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AdminNotificationsTopic.TopicName
+      Events:
+        DailyRsvpReminderSchedule:
+          Type: Schedule
+          Properties:
+            Schedule: rate(24 hours)
+            Name: !Sub shaadi-daily-rsvp-reminder-${EnvironmentName}
+            Description: Scheduled Amazon EventBridge rule to summarize pending RSVPs via SNS
+            Enabled: true
+        ManualReminderTrigger:
+          Type: Api
+          Properties:
+            RestApiId: !Ref ShaadiApi
+            Path: /reminders/trigger
+            Method: post
+
+  RsvpReminderLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${RsvpReminderFunction}
+      RetentionInDays: 14
+
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub shaadi-api-5xx-${EnvironmentName}
+      AlarmDescription: Alerts wedding admins via SNS on API Gateway 5XX errors
+      Namespace: AWS/ApiGateway
+      MetricName: 5XXError
+      Dimensions:
+        - Name: ApiName
+          Value: !Sub shaadi-seating-api-${EnvironmentName}
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AdminNotificationsTopic
+
+  SeatingWorkflowStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub ShaadiSeatingWorkflow-${EnvironmentName}
+      DefinitionUri: ./state-machine.asl.json
+      DefinitionSubstitutions:
+        StepFunctionsTaskLambdaArn: !GetAtt ShaadiCoreFunction.Arn
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ShaadiCoreFunction
+
+Outputs:
+  ApiEndpoint:
+    Description: API Gateway endpoint URL
+    Value: !Sub "https://${ShaadiApi}.execute-api.${AWS::Region}.amazonaws.com/${EnvironmentName}"
+  CognitoUserPoolId:
+    Value: !Ref CognitoUserPool
+  CognitoClientId:
+    Value: !Ref CognitoUserPoolClient
+  ReportsBucketName:
+    Value: !Ref ReportsBucket
+  StateMachineArn:
+    Value: !Ref SeatingWorkflowStateMachine

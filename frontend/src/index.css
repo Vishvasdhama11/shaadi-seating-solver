@@ -1,0 +1,187 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ============================================================================
+   DARK THEME — Midnight Taj Noir, Crisp Pearl & 24K Champagne Gold
+   ============================================================================ */
+:root {
+  --bg-canvas: #06080f;
+  --bg-canvas-glow: radial-gradient(ellipse 80% 50% at 80% -10%, rgba(245, 196, 81, 0.13), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 10% 105%, rgba(16, 185, 129, 0.07), transparent 55%);
+  --bg-sidebar: #0b0f1a;
+  --bg-card: #101625;
+  --bg-card-alt: #171f33;
+  --bg-input: #090d17;
+  --border-subtle: rgba(245, 196, 81, 0.30);
+  --border-card: #1f2940;
+  --text-primary: #f8fafc;
+  --text-secondary: #a3b1c6;
+  --text-muted: #6e7e99;
+  --accent-gold: #f5c451;
+  --accent-gold-hover: #ffd670;
+  --accent-gold-ink: #090d16;
+  --gold-gradient: linear-gradient(135deg, #f7d06b 0%, #d99b26 100%);
+  --gold-gradient-hover: linear-gradient(135deg, #ffe08a 0%, #e8ab32 100%);
+  --badge-soft: rgba(245, 196, 81, 0.14);
+  --shadow-card: 0 14px 36px -14px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-panel: 0 18px 44px -16px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(245, 196, 81, 0.18);
+}
+
+/* ============================================================================
+   LIGHT THEME — Crisp Pearl Alabaster, Midnight Ink & Royal Saffron Gold
+   ============================================================================ */
+html.theme-light {
+  --bg-canvas: #f5f7fb;
+  --bg-canvas-glow: radial-gradient(ellipse 75% 50% at 85% -10%, rgba(217, 155, 38, 0.12), transparent 55%),
+    radial-gradient(ellipse 60% 45% at 5% 100%, rgba(190, 24, 93, 0.06), transparent 50%);
+  --bg-sidebar: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-alt: #f0f3f9;
+  --bg-input: #ffffff;
+  --border-subtle: rgba(180, 122, 16, 0.30);
+  --border-card: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --accent-gold: #b87a0c;
+  --accent-gold-hover: #966207;
+  --accent-gold-ink: #ffffff;
+  --gold-gradient: linear-gradient(135deg, #d99b26 0%, #a86b08 100%);
+  --gold-gradient-hover: linear-gradient(135deg, #e6a832 0%, #8f5905 100%);
+  --badge-soft: rgba(217, 155, 38, 0.12);
+  --shadow-card: 0 10px 28px -12px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.05);
+  --shadow-panel: 0 14px 36px -14px rgba(15, 23, 42, 0.13), inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    background-image: var(--bg-canvas-glow);
+    background-attachment: fixed;
+    color: var(--text-primary);
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  select,
+  input,
+  textarea {
+    background-color: var(--bg-input);
+    color: var(--text-primary);
+    border-color: var(--border-card);
+  }
+
+  select option {
+    background-color: var(--bg-card);
+    color: var(--text-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-gold);
+    outline-offset: 2px;
+  }
+}
+
+.ivory-card,
+.surface-card {
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-card);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-card);
+}
+
+.navy-panel,
+.surface-panel {
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-panel);
+}
+
+.surface-subcard {
+  background-color: var(--bg-card-alt);
+  color: var(--text-primary);
+  border: 1px solid var(--border-card);
+  border-radius: 0.75rem;
+}
+
+.text-main {
+  color: var(--text-primary);
+}
+
+.text-sub {
+  color: var(--text-secondary);
+}
+
+.text-accent {
+  color: var(--accent-gold);
+}
+
+.btn-gold {
+  background: var(--gold-gradient);
+  color: var(--accent-gold-ink);
+  font-weight: 700;
+  box-shadow: 0 8px 20px -6px rgba(217, 155, 38, 0.48);
+  transition: filter 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.btn-gold:hover:not(:disabled) {
+  background: var(--gold-gradient-hover);
+  box-shadow: 0 10px 24px -6px rgba(217, 155, 38, 0.62);
+}
+
+.btn-gold:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn-outline {
+  background-color: var(--bg-card-alt);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  font-weight: 600;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-outline:hover:not(:disabled) {
+  border-color: var(--accent-gold);
+}
+
+/* Crisp jewel-tone contrast overrides for Light Pearl mode */
+html.theme-light .text-emerald-400,
+html.theme-light .text-emerald-300 {
+  color: #047857 !important;
+}
+
+html.theme-light .text-amber-400,
+html.theme-light .text-amber-300 {
+  color: #b45309 !important;
+}
+
+html.theme-light .text-rose-400,
+html.theme-light .text-rose-300 {
+  color: #be123c !important;
+}
+
+html.theme-light .text-sky-400 {
+  color: #0369a1 !important;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .ivory-card,
+  .surface-card {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border-color: #cccccc !important;
+    box-shadow: none !important;
+  }
+}

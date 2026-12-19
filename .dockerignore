@@ -1,0 +1,11 @@
+.venv
+.git
+.pytest_cache
+.aws-sam
+frontend
+tests
+docs
+backend/.local_data
+**/__pycache__
+*.pyc
+*.zip
