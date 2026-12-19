@@ -41,3 +41,9 @@ STORAGE_BACKEND=dynamodb AWS_REGION=us-east-1 .venv/bin/python scripts/seed_data
    - `VITE_COGNITO_CLIENT_ID` = `<CognitoClientId>`
    - `VITE_COGNITO_REGION` = `us-east-1`
 4. Update `CORS_ALLOWED_ORIGINS` on your SAM deployment to your Amplify `https://...amplifyapp.com` URL and re-run `./scripts/deploy.sh`.
+
+## Step 4: Admin & Staff Accounts (Amazon Cognito)
+Self-registration is disabled (`AllowAdminCreateUserOnly: true`).
+- Create initial Admin accounts in Cognito (`admin` group).
+- Once signed in as Admin, open **Settings → Event Staff Accounts (Amazon Cognito)** to create or delete `staff` accounts directly from the UI (provisioned with verified email and permanent initial passwords).
+- Staff members can reset forgotten passwords anytime on the Login page via **Forgot or Reset Password via AWS Cognito?** (6-digit email OTP verification).

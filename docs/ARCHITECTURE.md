@@ -34,7 +34,8 @@ Shaadi Seating Solver is a serverless, constraint-driven wedding seating platfor
 4. Wheelchair users must receive `wheelchair_accessible` tables.
 5. Configured conflicting uncles never share a table.
 6. Every guest is assigned to at most one seat.
-7. Every confirmed guest is seated whenever a feasible solution exists; otherwise, an explicit conflict report and actionable admin suggestions are returned without overwriting the last valid plan.
+7. Children are seated together with their assigned guardian or an eligible accompanying adult (`CHILD_WITH_GUARDIAN`).
+8. Every confirmed guest is seated whenever a feasible solution exists; otherwise, an explicit conflict report and actionable admin suggestions are returned without overwriting the last valid plan.
 
 ### Soft Preferences (Configurable Weights)
 1. Keep family members together (`family_together`).

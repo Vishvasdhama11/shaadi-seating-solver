@@ -12,8 +12,8 @@ An enterprise-grade, AWS-native Smart Wedding Guest & Seating Management Platfor
 - **Unique Family Invitation Links**: Each family receives an unguessable `rsvp_token` URL (`/?invite=<token>`) with 1-click **Share via WhatsApp** and **Copy Invite Link**.
 - **Self-Service Guest Portal (`GUEST` role)**: Families can confirm or decline attendance, specify **adults and children counts**, update dietary/wheelchair/warm-seating needs, add extra family members (duplicate-protected), and immediately view their **Digital QR Seat Passes**.
 - **Multi-Role Security**:
-  - **Admin**: Full guest/family/table CRUD, OR-Tools optimizer, manual drag-and-drop, capacity override approvals, demo simulator, analytics, and settings.
-  - **Staff**: Search guests/families, scan & verify QR seat passes, check in guests/families, mark no-shows, and register walk-in guests (restricted from admin overrides, deletions, or settings changes).
+  - **Admin**: Full guest/family/table CRUD, OR-Tools optimizer, manual drag-and-drop, capacity override approvals, demo simulator, analytics, settings, and **AWS Cognito Staff Account Management** (create/delete `staff` accounts in **Settings**).
+  - **Staff**: Search guests/families, scan & verify QR seat passes, check in guests/families, mark no-shows, and register walk-in guests (restricted from admin overrides, deletions, or settings changes). Staff cannot self-register; accounts are provisioned by Admin and support **AWS Cognito Email OTP Password Reset** directly from the Sign In screen.
   - **Guest**: Token-scoped access solely to their own family invitation, RSVP updates, and QR passes.
 
 ### 2. AI Smart Seating Allocation Engine (OR-Tools CP-SAT)
@@ -131,3 +131,5 @@ Review IAM least-privilege policies in `infrastructure/iam/least-privilege-polic
 ./scripts/deploy.sh
 ```
 Set `QR_SIGNING_SECRET` (required in production), `BEDROCK_MODEL_ID` (optional, e.g., `amazon.nova-lite-v1:0`), and Cognito/API env vars in Amplify. Never hardcode AWS access keys in source code or frontend bundles.
+
+For detailed guides, see [docs/AWS_SETUP.md](docs/AWS_SETUP.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md).
